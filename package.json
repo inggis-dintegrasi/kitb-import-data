@@ -4,7 +4,7 @@
   "description": "",
   "license": "ISC",
   "author": "",
-  "type": "commonjs",
+  "type": "module",
   "main": "script/generate-water-ipa-tenant.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
@@ -14,6 +14,7 @@
     "dotenv": "^17.2.3",
     "fs": "^0.0.1-security",
     "neo4j-driver": "^6.0.1",
-    "prettier": "^3.7.4"
+    "prettier": "^3.7.4",
+    "uuid": "^13.0.0"
   }
 }

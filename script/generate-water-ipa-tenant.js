@@ -1,7 +1,10 @@
-const neo4j = require('neo4j-driver');
-const fs = require('fs');
-const csv = require('csv-parser');
-require('dotenv').config({ path: '../.env' });
+import { v7 as uuid } from 'uuid';
+import neo4j from 'neo4j-driver';
+import fs from 'fs';
+import csv from 'csv-parser';
+import dotenv from 'dotenv';
+
+dotenv.config({ path: '../.env' });
 
 const {
   NEO4J_HOST,
@@ -170,6 +173,7 @@ class WaterIpaTenantImporter {
       }
 
       cleanedRows.push({
+        id: uuid(),
         tenantName,
         date: epochDate,
         time,
@@ -213,7 +217,25 @@ class WaterIpaTenantImporter {
     try {
       // Run pre-check and write in a single write transaction
       const writeResult = await session.executeWrite(async (tx) => {
-        // 1) Pre-check: ensure all UnitTenant exist
+        // 1) Pre-check: ensure no duplicate date WaterIpaTenant exist
+        const checkDateQuery = `
+            UNWIND $rows AS row
+            MATCH (t:WaterIpaTenant {date: row.date})
+            WHERE coalesce(toInteger(t.deletedAt), 0) = 0
+            RETURN COLLECT(DISTINCT t.date) AS dates
+          `;
+
+        const checkDateCheckResult = await tx.run(checkDateQuery, {
+          rows: cleanedRows,
+        });
+        const existingDatesRecord = checkDateCheckResult.records[0];
+        const existingDates = existingDatesRecord.get('dates');
+
+        if (existingDates.length > 0) {
+          throw new Error('Some days already exist in record. Import aborted.');
+        }
+
+        // 2) Pre-check: ensure all UnitTenant exist
         const checkQuery = `
           UNWIND $rows AS row
           OPTIONAL MATCH (t:UnitTenant)
@@ -270,9 +292,9 @@ class WaterIpaTenantImporter {
           WHERE toLower(t.name) = toLower(row.tenantName)
             AND coalesce(toInteger(t.deletedAt), 0) = 0
           
-          MERGE (t)-[:HAS_WATER_IPA_TENANT]->(w:WaterIpaTenant {date: row.date})
+          MERGE (t)-[:HAS_WATER_IPA_TENANT]->(w:WaterIpaTenant {id: row.id})
           ON CREATE SET
-            w.id        = randomUUID(),
+            w.date      = row.date,
             w.time      = row.time,
             w.value     = row.value,
             w.createdAt = toInteger(timestamp() / 1000),
@@ -308,7 +330,7 @@ class WaterIpaTenantImporter {
 // MAIN
 // ==========================
 async function main() {
-  const CSV_PATH = '../csv/water_ipa_tenant.csv';
+  const CSV_PATH = '../csv/30 Nov 2025.csv';
 
   const importer = new WaterIpaTenantImporter(
     NEO4J_HOST,
